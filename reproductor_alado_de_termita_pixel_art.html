@@ -1,0 +1,2333 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Reproductor Alado de Termita - Pixel Art</title>
+<style>
+  /* Reset global y configuración de lienzo pixel-art a pantalla completa */
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #F5F0E6;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    background: #F5F0E6;
+    cursor: crosshair;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+</style>
+</head>
+<body>
+  <!-- Lienzo principal 2D para el Reproductor Alado de Termita en pixel art -->
+  <canvas id="stage"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+
+  // ── Configuración de Pantalla Completa y Rejilla Pixel Art ───────────────
+  let W = window.innerWidth || 960;
+  let H = window.innerHeight || 640;
+
+  function resize() {
+    W = Math.max(window.innerWidth || document.documentElement.clientWidth || 960, 320);
+    H = Math.max(window.innerHeight || document.documentElement.clientHeight || 640, 240);
+    canvas.width = W;
+    canvas.height = H;
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+
+  // ── Paleta Pixel Art Exclusiva de Reproductor Alado de Termita (Isoptera) ──
+  const PAL = {
+    bg: '#F5F0E6',            // Fondo beige cálido
+    shadow: '#E6DEC8',        // Sombra suave en el suelo
+    black: '#000000',         // Contorno negro puro de 1px y globo ocular
+    white: '#FFFFFF',         // Blanco puro (máscara de recorte)
+
+    // Ojo compuesto y reflejos húmedos naturales
+    eyeWet: '#7B8794',        // Reflejo húmedo gris pizarra claro
+    eyeWetDark: '#4E5863',    // Reflejo húmedo gris pizarra oscuro
+    ocellus: '#F2C97D',       // Ocelo lateral pálido/ámbar encima del ojo compuesto
+    fontanelle: '#F5D693',    // Punto pálido de fontanela en la frente
+
+    // Cutícula fuertemente esclerotizada marrón caoba / castaño oscuro brillante
+    chitinSpec: '#AD5738',
+    chitinLight: '#823B24',
+    chitinMid: '#542416',
+    chitinDark: '#2B120B',
+    chitinFar: '#1F0C07',
+    antFarMid: '#3B180E',
+
+    // Postclípeo y labro redondeado
+    labrumLight: '#CC7E4E',
+    clypeusMid: '#9E542E',
+
+    // Bandas intersegmentales color miel/ocre del abdomen esclerotizado
+    tergiteBand: '#B87338',
+    tergiteBandHi: '#D48F50',
+
+    // 4 Alas membranosas largas de igual longitud (Isoptera)
+    wingMemSpec: '#FBF5E8',   // Brillo superior de membrana semitranslúcida
+    wingMemLight: '#EFE2C6',  // Membrana marfil-ámbar cálido
+    wingMemMid: '#DFC99E',    // Sombra sutil de membrana
+    wingCosta: '#3D1D12',     // Vena costal oscura en el borde anterior
+    wingSubcosta: '#6E3924',  // Vena subcostal marrón cálido
+    wingVeinMain: '#9C6B49',  // Nervaduras longitudinales principales
+    wingVeinFine: '#BFA07E',  // Reticulación y nervaduras delicadas
+    wingSuture: '#4A2214',    // Sutura humeral basal (línea de desprendimiento)
+
+    // Mandíbulas masticadoras cortas y fuertes (8x8 px)
+    mandDark: '#240E07',
+    mandMid: '#5E2814',
+    mandEdge: '#9E542E',
+
+    // Zona bucal compacta bajo el labro
+    mouthDark: '#1F0C07',
+    mouthMid: '#542416',
+    mouthLight: '#9E542E',
+
+    // Destellos de chasquido y sistema de impactos morados
+    sparkGold: '#FFF3B0',
+    purple: '#8A2BE2',
+    purpleDark: '#58189C',
+    purpleLight: '#B06BF5'
+  };
+
+  // ── Fuente Bitmap Pixel Art 5x5 para Etiqueta Flotante ──────────────────
+  const PIXEL_FONT_5X5 = {
+    A: ['01110', '10001', '11111', '10001', '10001'],
+    C: ['01111', '10000', '10000', '10000', '01111'],
+    D: ['11110', '10001', '10001', '10001', '11110'],
+    E: ['11111', '10000', '11110', '10000', '11111'],
+    L: ['10000', '10000', '10000', '10000', '11111'],
+    O: ['01110', '10001', '10001', '10001', '01110'],
+    P: ['11110', '10001', '11110', '10000', '00000'],
+    R: ['11110', '10001', '11110', '10010', '10001'],
+    T: ['11111', '00100', '00100', '00100', '00100'],
+    U: ['10001', '10001', '10001', '10001', '01110'],
+    ' ': ['00000', '00000', '00000', '00000', '00000']
+  };
+
+  function drawPixelTextCentered(text, centerX, topY, pxSize, color, shadowColor, alpha = 1) {
+    if (alpha <= 0.02) return;
+    const upper = text.toUpperCase();
+    const glyphW = 5;
+    const spacing = 1;
+    const totalCols = upper.length * (glyphW + spacing) - spacing;
+    const startX = Math.round(centerX - (totalCols * pxSize) * 0.5);
+    const startY = Math.round(topY);
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+    for (let i = 0; i < upper.length; i++) {
+      const glyph = PIXEL_FONT_5X5[upper[i]] || PIXEL_FONT_5X5[' '];
+      const gx0 = startX + i * (glyphW + spacing) * pxSize;
+
+      for (let r = 0; r < 5; r++) {
+        const row = glyph[r];
+        for (let c = 0; c < 5; c++) {
+          if (row[c] === '1') {
+            const px = gx0 + c * pxSize;
+            const py = startY + r * pxSize;
+            if (shadowColor) {
+              ctx.fillStyle = shadowColor;
+              ctx.fillRect(px + pxSize, py + pxSize, pxSize, pxSize);
+            }
+            ctx.fillStyle = color;
+            ctx.fillRect(px, py, pxSize, pxSize);
+          }
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // ── Helper Pixel Art con Outline Negro de 1px y Máscara de Silueta ──────
+  function createOutlinedPixelSprite(w, h, plotFn) {
+    const grid = Array.from({ length: h }, () => Array(w).fill(null));
+    const api = {
+      px(x, y, color) {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        if (ix >= 1 && ix < w - 1 && iy >= 1 && iy < h - 1) {
+          grid[iy][ix] = color;
+        }
+      },
+      rect(x, y, rw, rh, color) {
+        for (let dy = 0; dy < rh; dy++) {
+          for (let dx = 0; dx < rw; dx++) {
+            api.px(x + dx, y + dy, color);
+          }
+        }
+      },
+      ellipse(cx, cy, rx, ry, color) {
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const nx = (x - cx) / rx;
+            const ny = (y - cy) / ry;
+            if (nx * nx + ny * ny <= 1.0) {
+              grid[y][x] = color;
+            }
+          }
+        }
+      }
+    };
+
+    plotFn(api);
+
+    // Contorno exterior ortogonal negro puro de 1px alrededor de toda la silueta
+    const out = Array.from({ length: h }, () => Array(w).fill(null));
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (grid[y][x] !== null) {
+          out[y][x] = grid[y][x];
+        } else {
+          for (let d = 0; d < dirs.length; d++) {
+            const nx = x + dirs[d][0];
+            const ny = y + dirs[d][1];
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h && grid[ny][nx] !== null) {
+              out[y][x] = PAL.black;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    const canvasSprite = document.createElement('canvas');
+    canvasSprite.width = w;
+    canvasSprite.height = h;
+    const g = canvasSprite.getContext('2d');
+    g.imageSmoothingEnabled = false;
+
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = w;
+    maskCanvas.height = h;
+    const mg = maskCanvas.getContext('2d');
+    mg.imageSmoothingEnabled = false;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (out[y][x]) {
+          g.fillStyle = out[y][x];
+          g.fillRect(x, y, 1, 1);
+
+          mg.fillStyle = PAL.white;
+          mg.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+
+    return {
+      canvas: canvasSprite,
+      mask: maskCanvas,
+      interiorMask: grid.map((row) => row.map((cell) => cell !== null))
+    };
+  }
+
+  // ════════════════════════════════════════════════════════════════════════
+  // ANATOMÍA EXCLUSIVA DE REPRODUCTOR ALADO DE TERMITA (ISOPTERA ALATE)
+  // ════════════════════════════════════════════════════════════════════════
+
+  // Helper para antenas moniliformes (9 cuentas redondas diferenciadas, SIN codo de hormiga)
+  function plotMoniliformAntenna(p, beads, colorBright, colorMid, colorDark) {
+    for (let i = 0; i < beads.length; i++) {
+      const [bx, by] = beads[i];
+      p.px(bx, by, i % 2 === 0 ? colorBright : colorMid);
+      if (colorDark && i % 2 === 1) {
+        p.px(bx, by + 1, colorDark);
+      }
+    }
+  }
+
+  // ── 1. CABEZA ESCLEROTIZADA DE REPRODUCTOR ALADO (17x13 px, inclinada ~14.5°) ──
+  // Cápsula cefálica castaño oscuro brillante redondeada y ahusada (cero esquinas de 90°),
+  // fontanela frontal, ocelo lateral ámbar (#F2C97D), ojo compuesto grande 3x4 px
+  // (párpado 1px + globo ocular negro 3x3 px), postclípeo/labro y antenas moniliformes de 9 cuentas
+  function buildAlateHeadSprite(isBlinking, mood) {
+    return createOutlinedPixelSprite(17, 13, (p) => {
+      // Antena lejana moniliforme (9 cuentas redondas en rosario)
+      plotMoniliformAntenna(
+        p,
+        [[9, 4], [10, 3], [11, 2], [12, 1], [13, 1], [14, 1], [15, 2], [15, 3], [14, 3]],
+        PAL.antFarMid,
+        PAL.chitinFar,
+        null
+      );
+
+      // Cápsula cefálica castaño oscuro brillante suavemente redondeada y ahusada hacia el frente
+      p.ellipse(6.0, 6.2, 4.5, 4.1, PAL.chitinMid);
+      p.ellipse(5.5, 4.1, 3.1, 1.8, PAL.chitinLight);
+      p.rect(4, 2, 3, 1, PAL.chitinSpec);
+      p.px(5, 3, PAL.chitinSpec);
+      p.rect(4, 8, 6, 3, PAL.chitinDark);
+
+      // Ocelo lateral pálido/ámbar (#F2C97D) justo encima y delante del ojo compuesto
+      p.px(8, 3, PAL.ocellus);
+
+      // Punto pálido de fontanela en la frente
+      p.px(9, 4, PAL.fontanelle);
+
+      // Postclípeo y labro redondeado (#9E542E, #CC7E4E) en el frente inferior
+      p.rect(10, 6, 2, 2, PAL.clypeusMid);
+      p.rect(11, 7, 2, 2, PAL.labrumLight);
+      p.px(12, 8, PAL.clypeusMid);
+      p.px(11, 9, PAL.clypeusMid);
+
+      // Zona bucal compacta debajo del labro y las mandíbulas
+      p.rect(8, 9, 3, 2, PAL.mouthDark);
+      p.rect(9, 9, 2, 1, PAL.mouthMid);
+      p.px(10, 9, PAL.mouthLight);
+
+      // Antena cercana moniliforme de 9 cuentas redondas diferenciadas (sin codo)
+      plotMoniliformAntenna(
+        p,
+        [[9, 5], [10, 4], [11, 3], [12, 2], [13, 2], [14, 2], [15, 3], [15, 4], [14, 5]],
+        PAL.chitinSpec,
+        PAL.chitinLight,
+        PAL.chitinDark
+      );
+
+      // Ojo compuesto grande y bien desarrollado (3x4 px: párpado 1px + globo ocular negro 3x3 px)
+      const ex = 7;
+      const ey = 4;
+      if (mood === 'dazed') {
+        p.rect(ex, ey, 3, 1, PAL.chitinDark);
+        p.rect(ex, ey + 1, 3, 3, PAL.labrumLight);
+        p.px(ex, ey + 1, PAL.black);
+        p.px(ex + 2, ey + 1, PAL.black);
+        p.px(ex + 1, ey + 2, PAL.black);
+        p.px(ex, ey + 3, PAL.black);
+        p.px(ex + 2, ey + 3, PAL.black);
+      } else if (mood === 'hurt') {
+        p.rect(ex, ey, 3, 1, PAL.chitinDark);
+        p.rect(ex, ey + 1, 3, 3, PAL.labrumLight);
+        p.px(ex, ey + 1, PAL.black);
+        p.px(ex + 1, ey + 2, PAL.black);
+        p.px(ex, ey + 3, PAL.black);
+      } else if (isBlinking) {
+        p.rect(ex, ey, 3, 1, PAL.chitinLight);
+        p.rect(ex, ey + 1, 3, 1, PAL.chitinMid);
+        p.rect(ex, ey + 2, 3, 1, PAL.black); // Parpadeo horizontal limpio 3x1
+        p.rect(ex, ey + 3, 3, 1, PAL.chitinMid);
+      } else {
+        p.rect(ex, ey, 3, 1, PAL.chitinDark);     // Párpado superior de 1px
+        p.px(ex, ey, PAL.chitinLight);
+        p.rect(ex, ey + 1, 3, 3, PAL.black);    // Globo ocular negro puro 3x3 px
+        p.px(ex, ey + 1, PAL.eyeWet);           // Reflejo húmedo gris pizarra claro
+        p.px(ex + 1, ey + 2, PAL.eyeWetDark);   // Reflejo húmedo gris pizarra oscuro
+      }
+    });
+  }
+
+  // ── 2. MANDÍBULAS MASTICADORAS CORTAS Y FUERTES (8x8 px) ─────────────────
+  function buildAlateMandiblesSprite(isClosed) {
+    return createOutlinedPixelSprite(8, 8, (p) => {
+      p.rect(1, 3, 2, 3, PAL.mandDark);
+      if (isClosed) {
+        p.rect(2, 2, 3, 2, PAL.mandMid);
+        p.rect(2, 4, 4, 2, PAL.mandDark);
+        p.px(4, 3, PAL.mandEdge);
+        p.px(5, 4, PAL.mandEdge);
+      } else {
+        p.rect(2, 1, 4, 2, PAL.mandMid);
+        p.px(5, 2, PAL.mandEdge);
+        p.rect(2, 5, 4, 2, PAL.mandMid);
+        p.px(5, 5, PAL.mandEdge);
+      }
+    });
+  }
+
+  // ── 3. TÓRAX ESCLEROTIZADO ROBUSTO (17x13 px) ────────────────────────────
+  // Pronoto ancho en forma de escudo/collar detrás de la cabeza, mesonoto y metanoto
+  // musculosos con puntos de inserción alar, unidos sin estrechamiento peciolar al abdomen
+  function buildAlateThoraxSprite() {
+    return createOutlinedPixelSprite(17, 13, (p) => {
+      // Unión posterior ANCHA y continua con el abdomen (x=1..4, y=3..10, SIN peciolo)
+      p.rect(1, 3, 4, 8, PAL.chitinMid);
+      p.rect(1, 3, 4, 2, PAL.chitinLight);
+      p.rect(1, 8, 4, 3, PAL.chitinDark);
+
+      // Mesonoto y metanoto musculosos (x=4..11, y=2..10)
+      p.rect(4, 2, 7, 9, PAL.chitinMid);
+      p.rect(4, 2, 7, 3, PAL.chitinLight);
+      p.rect(5, 2, 5, 1, PAL.chitinSpec);
+      p.rect(4, 8, 7, 3, PAL.chitinDark);
+
+      // Sutura transversal entre mesonoto y metanoto + puntos de inserción alar
+      p.rect(7, 2, 1, 7, PAL.chitinDark);
+      p.px(6, 3, PAL.chitinSpec);
+      p.px(9, 3, PAL.chitinSpec);
+
+      // Pronoto ancho en forma de escudo/collar detrás de la cabeza (x=10..15, y=2..10)
+      p.rect(10, 2, 5, 8, PAL.chitinLight);
+      p.rect(11, 2, 3, 1, PAL.chitinSpec);
+      p.rect(11, 3, 3, 2, PAL.chitinSpec);
+      p.rect(10, 8, 5, 2, PAL.chitinDark);
+      p.rect(10, 2, 1, 7, PAL.chitinDark);
+
+      // Cavidades coxales inferiores para las 6 patas (x=3..13, y=10..11)
+      p.rect(3, 10, 10, 2, PAL.chitinDark);
+      p.px(4, 11, PAL.chitinDark);
+      p.px(8, 11, PAL.chitinDark);
+      p.px(12, 11, PAL.chitinDark);
+    });
+  }
+
+  // ── 4. ABDOMEN CILÍNDRICO-OVALADO ESCLEROTIZADO (20x12 px) ───────────────
+  // 8 segmentos abdominales castaño oscuro con bandas intersegmentales color miel/ocre
+  // (#B87338) y diminutos cercos traseros (2 px)
+  function buildAlateAbdomenSprite() {
+    return createOutlinedPixelSprite(20, 12, (p) => {
+      // Silueta cilíndrico-ovalada esclerotizada unida ampliamente al tórax (x=13..18)
+      p.ellipse(10.0, 5.8, 8.2, 4.4, PAL.chitinMid);
+      p.rect(12, 2, 6, 8, PAL.chitinMid);
+
+      // Franja dorsal iluminada
+      p.rect(5, 2, 12, 2, PAL.chitinLight);
+      p.rect(7, 2, 8, 1, PAL.chitinSpec);
+
+      // Sombra ventral
+      p.rect(4, 8, 13, 2, PAL.chitinDark);
+      p.rect(6, 9, 9, 1, PAL.chitinDark);
+
+      // 7 bandas intersegmentales color miel/ocre (#B87338) que dividen los 8 segmentos
+      const bandXs = [4, 6, 8, 10, 12, 14, 16];
+      for (let i = 0; i < bandXs.length; i++) {
+        const bx = bandXs[i];
+        p.px(bx, 2, PAL.tergiteBandHi);
+        for (let y = 3; y <= 8; y++) {
+          p.px(bx, y, PAL.tergiteBand);
+        }
+        p.px(bx, 9, PAL.chitinDark);
+      }
+
+      // Diminutos cercos traseros de 2px en el extremo posterior (x=1, y=6..7)
+      p.px(1, 6, PAL.chitinDark);
+      p.px(1, 7, PAL.chitinMid);
+    });
+  }
+
+  // ── 5. ALAS MEMBRANOSAS LARGAS DE IGUAL LONGITUD (ISOPTERA) ──────────────
+  // Ala lejana (41x11 px) y ala cercana (43x12 px):
+  // - Punta redondeada
+  // - Sutura humeral basal (línea de desprendimiento en la raíz)
+  // - Membrana semitranslúcida marfil-ámbar cálido (#FBF5E8 / #EFE2C6 / #DFC99E)
+  // - Vena costal y subcostal oscuras en el borde anterior (#3D1D12, #6E3924)
+  // - Nervaduras longitudinales y reticuladas delicadas (#9C6B49, #BFA07E)
+  function buildAlateWingSprite(w, h, isFar) {
+    return createOutlinedPixelSprite(w, h, (p) => {
+      const memTop = isFar ? PAL.wingMemLight : PAL.wingMemSpec;
+      const memBody = isFar ? PAL.wingMemMid : PAL.wingMemLight;
+      const memLow = PAL.wingMemMid;
+      const veinMain = isFar ? PAL.wingVeinFine : PAL.wingVeinMain;
+      const veinFine = PAL.wingVeinFine;
+
+      // Escama / raíz basal del ala antes de la sutura humeral (x=1..4)
+      p.rect(1, 3, 4, h - 6, PAL.chitinMid);
+      p.rect(1, 3, 4, 1, PAL.chitinLight);
+
+      // Lámina membranosa larga de lados casi paralelos y punta redondeada (x=5..w-2)
+      const bladeStart = 5;
+      const bladeEnd = w - 2;
+      const tipCenter = w - 5.5;
+      const tipRx = 4.2;
+      const tipRy = (h - 3) * 0.5;
+      const midY = (h - 1) * 0.5;
+
+      // Relleno de lámina principal
+      p.rect(bladeStart, 2, bladeEnd - bladeStart - 3, h - 4, memBody);
+      p.ellipse(tipCenter, midY, tipRx, tipRy, memBody);
+
+      // Brillo superior y sombreado sutil inferior en la membrana
+      p.rect(bladeStart, 2, bladeEnd - bladeStart - 4, 2, memTop);
+      p.rect(bladeStart + 1, h - 4, bladeEnd - bladeStart - 6, 2, memLow);
+
+      // Sutura humeral basal (línea transversal de desprendimiento en x=5)
+      for (let y = 2; y <= h - 3; y++) {
+        p.px(bladeStart, y, PAL.wingSuture);
+      }
+
+      // Vena costal y subcostal oscuras en el borde anterior superior (#3D1D12, #6E3924)
+      for (let x = bladeStart + 1; x <= bladeEnd - 4; x++) {
+        p.px(x, 2, PAL.wingCosta);
+        p.px(x, 3, PAL.wingSubcosta);
+      }
+      // Curva de la vena costal rodeando la punta redondeada
+      p.px(bladeEnd - 3, 3, PAL.wingCosta);
+      p.px(bladeEnd - 2, 4, PAL.wingSubcosta);
+
+      // Nervadura media longitudinal (Radius / Media)
+      const medY = Math.round(h * 0.48);
+      for (let x = bladeStart + 1; x <= bladeEnd - 3; x++) {
+        p.px(x, medY, veinMain);
+      }
+
+      // Nervadura cubital inferior (Cubitus) con ramificaciones diagonales
+      const cubY = h - 4;
+      for (let x = bladeStart + 1; x <= bladeEnd - 6; x++) {
+        p.px(x, cubY, veinFine);
+        if (x % 5 === 0 && x < bladeEnd - 8) {
+          p.px(x + 1, cubY + 1, veinFine);
+        }
+      }
+
+      // Nervaduras transversales / reticulación delicada entre las venas longitudinales
+      for (let x = bladeStart + 4; x <= bladeEnd - 6; x += 4) {
+        p.px(x, 4, veinFine);
+        if (medY + 1 < cubY) {
+          p.px(x + 2, medY + 1, veinFine);
+        }
+      }
+    });
+  }
+
+  // ── 6. 6 PATAS ARTICULADAS CONECTADAS A LAS COXAS DEL TÓRAX (12x12 px) ───
+  function buildAlateLegSprite(variant, isFar) {
+    return createOutlinedPixelSprite(12, 12, (p) => {
+      const dCol = isFar ? PAL.chitinFar : PAL.chitinDark;
+      const mCol = isFar ? PAL.chitinFar : PAL.chitinMid;
+      const lCol = isFar ? PAL.chitinMid : PAL.chitinLight;
+      const sCol = isFar ? PAL.chitinMid : PAL.chitinSpec;
+
+      if (variant === 'front') {
+        p.rect(2, 1, 2, 2, dCol);
+        p.rect(4, 2, 2, 3, lCol);
+        p.px(4, 2, sCol);
+        p.rect(6, 5, 2, 3, mCol);
+        p.px(8, 8, dCol);
+        p.px(9, 9, dCol);
+        p.px(10, 10, dCol);
+      } else if (variant === 'mid') {
+        p.rect(4, 1, 3, 2, dCol);
+        p.rect(5, 3, 2, 3, lCol);
+        p.px(5, 3, sCol);
+        p.rect(6, 6, 2, 3, mCol);
+        p.px(7, 9, dCol);
+        p.px(8, 10, dCol);
+      } else {
+        p.rect(8, 1, 2, 2, dCol);
+        p.rect(6, 2, 2, 3, lCol);
+        p.px(7, 2, sCol);
+        p.rect(4, 5, 2, 3, mCol);
+        p.px(3, 8, dCol);
+        p.px(2, 9, dCol);
+        p.px(1, 10, dCol);
+      }
+    });
+  }
+
+  // ── Pre-generación de Sprites del Reproductor Alado de Termita ──────────
+  const ALATE_DEF = {
+    name: 'REPRODUCTOR ALADO',
+    headTilt: 0.253,    // ~14.5° inclinada naturalmente hacia adelante y abajo
+    snapHeadTilt: 0.14, // ~8° al elevar levemente las mandíbulas al chasquear
+    headPivot: { x: 3, y: 7.0 },
+    headAnchor: { dx: 6.4, dy: 0.1 },
+    mandPivot: { x: 2, y: 4.0 },
+    mandOffset: { dx: 6.2, dy: 1.8 },
+    wingFarPivot: { x: 2, y: 5.5 },
+    wingFarAnchor: { dx: 1.2, dy: -3.5 },
+    wingNearPivot: { x: 2, y: 6.0 },
+    wingNearAnchor: { dx: 2.5, dy: -3.1 },
+    head: {
+      normal: { open: buildAlateHeadSprite(false, 'normal'), blink: buildAlateHeadSprite(true, 'normal') },
+      hurt: { open: buildAlateHeadSprite(false, 'hurt'), blink: buildAlateHeadSprite(true, 'hurt') },
+      dazed: { open: buildAlateHeadSprite(false, 'dazed'), blink: buildAlateHeadSprite(true, 'dazed') }
+    },
+    thorax: buildAlateThoraxSprite(),
+    gaster: buildAlateAbdomenSprite(),
+    wings: {
+      far: buildAlateWingSprite(41, 11, true),
+      near: buildAlateWingSprite(43, 12, false)
+    },
+    mandibles: {
+      open: buildAlateMandiblesSprite(false),
+      closed: buildAlateMandiblesSprite(true)
+    },
+    legs: {
+      near: {
+        front: buildAlateLegSprite('front', false),
+        mid: buildAlateLegSprite('mid', false),
+        back: buildAlateLegSprite('back', false)
+      },
+      far: {
+        front: buildAlateLegSprite('front', true),
+        mid: buildAlateLegSprite('mid', true),
+        back: buildAlateLegSprite('back', true)
+      }
+    }
+  };
+
+  // ── Estado Principal del Reproductor Alado ──────────────────────────────
+  const state = {
+    facing: 'right',
+    time: 0,
+    blinkCooldown: 2.2,
+    blinkTimer: 0,
+    isBlinking: false,
+    posX: null,
+    posY: null,
+    movePhase: 0,
+    isMoving: false,
+    snapTimer: 0,
+    snapDuration: 0.22,
+    wingBuzzTimer: 0,
+    wingBuzzDuration: 0.36,
+    labelTimer: 2.2,
+    labelDuration: 2.2
+  };
+
+  const keys = { w: false, a: false, s: false, d: false };
+
+  const pointer = {
+    x: W * 0.5,
+    y: H * 0.5,
+    active: false
+  };
+
+  const snapSparks = [];
+  let audioCtx = null;
+
+  function ensureAudioContext() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  // Doble chasquido sintetizado con Web Audio API (osciladores triangulares a 460Hz y 610Hz -> 130Hz)
+  function playAlateMandibleSnapSound() {
+    try {
+      const ac = ensureAudioContext();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      [0, 0.075].forEach((offset, idx) => {
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = 'triangle';
+        const startFreq = idx === 0 ? 460 : 610;
+        osc.frequency.setValueAtTime(startFreq, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(130, now + offset + 0.05);
+
+        gain.gain.setValueAtTime(0.16, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.003, now + offset + 0.05);
+
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.055);
+      });
+    } catch (_) {
+      // Ignorar si el navegador bloquea el audio antes de interacción
+    }
+  }
+
+  function triggerAlateInteract(pxSize) {
+    if (ragdoll.active) return;
+
+    state.snapTimer = state.snapDuration;
+    state.wingBuzzTimer = state.wingBuzzDuration;
+    playAlateMandibleSnapSound();
+
+    const cx = state.posX || W * 0.5;
+    const cy = (state.posY || H * 0.5) - 10.6 * pxSize;
+
+    if (pointer.active) {
+      const dx = pointer.x - cx;
+      if (Math.abs(dx) > 2) {
+        state.facing = dx >= 0 ? 'right' : 'left';
+      }
+    }
+
+    const dir = state.facing === 'left' ? -1 : 1;
+    const headAngle = dir * ALATE_DEF.snapHeadTilt;
+    const headX = cx + dir * ALATE_DEF.headAnchor.dx * pxSize;
+    const headY = cy + ALATE_DEF.headAnchor.dy * pxSize;
+    const localTipX = dir * (ALATE_DEF.mandOffset.dx + 4.5) * pxSize;
+    const localTipY = ALATE_DEF.mandOffset.dy * pxSize;
+    const sx = headX + localTipX * Math.cos(headAngle) - localTipY * Math.sin(headAngle);
+    const sy = headY + localTipX * Math.sin(headAngle) + localTipY * Math.cos(headAngle);
+
+    snapSparks.push({
+      x: sx,
+      y: sy,
+      dir,
+      life: 0.17,
+      maxLife: 0.17
+    });
+  }
+
+  // ── Sistema de Impactos Morados con Recorte Exacto `destination-in` ────
+  function createMaskedBodyLayer(spriteObj) {
+    if (!spriteObj) return null;
+    const c = document.createElement('canvas');
+    c.width = spriteObj.canvas.width;
+    c.height = spriteObj.canvas.height;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    return {
+      canvas: c,
+      ctx: g,
+      mask: spriteObj.mask,
+      interiorMask: spriteObj.interiorMask
+    };
+  }
+
+  const impactFX = {
+    worldStains: [],
+    floorRiverNodes: [],
+    droplets: [],
+    bodyDrips: [],
+    partCooldowns: [0, 0, 0, 0, 0, 0],
+    partDamage: {
+      head: 0,
+      thorax: 0,
+      gaster: 0,
+      mandibles: 0,
+      legsNear: 0,
+      legsFar: 0,
+      wingsNear: 0,
+      wingsFar: 0
+    },
+    partWetness: {
+      head: 0,
+      thorax: 0,
+      gaster: 0,
+      mandibles: 0,
+      legsNear: 0,
+      legsFar: 0,
+      wingsNear: 0,
+      wingsFar: 0
+    },
+    bodyStains: {
+      head: [],
+      thorax: [],
+      gaster: [],
+      mandibles: [],
+      legsNear: [],
+      legsFar: [],
+      wingsNear: [],
+      wingsFar: []
+    },
+    bodyAnchors: {
+      head: null,
+      thorax: null,
+      gaster: null,
+      mandibles: null,
+      legsNear: null,
+      legsFar: null,
+      wingsNear: null,
+      wingsFar: null
+    },
+    bodyLayers: {
+      head: createMaskedBodyLayer(ALATE_DEF.head.normal.open),
+      thorax: createMaskedBodyLayer(ALATE_DEF.thorax),
+      gaster: createMaskedBodyLayer(ALATE_DEF.gaster),
+      mandibles: createMaskedBodyLayer(ALATE_DEF.mandibles.open),
+      legsNear: createMaskedBodyLayer(ALATE_DEF.legs.near.mid),
+      legsFar: createMaskedBodyLayer(ALATE_DEF.legs.far.mid),
+      wingsNear: createMaskedBodyLayer(ALATE_DEF.wings.near),
+      wingsFar: createMaskedBodyLayer(ALATE_DEF.wings.far)
+    }
+  };
+
+  function findInteriorColumnBounds(mask, gx) {
+    if (!mask || !mask[0] || gx < 0 || gx >= mask[0].length) return null;
+    let minY = -1;
+    let maxY = -1;
+    for (let y = 0; y < mask.length; y++) {
+      if (mask[y][gx]) {
+        if (minY === -1) minY = y;
+        maxY = y;
+      }
+    }
+    return minY === -1 ? null : { minY, maxY };
+  }
+
+  function findNearestInteriorPixel(mask, targetX, targetY) {
+    if (!mask) return null;
+    const h = mask.length;
+    const w = mask[0].length;
+    const cx = Math.max(0, Math.min(w - 1, Math.round(targetX)));
+    const cy = Math.max(0, Math.min(h - 1, Math.round(targetY)));
+    if (mask[cy][cx]) return { gx: cx, gy: cy };
+
+    for (let r = 1; r <= 6; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[ny][nx]) {
+            return { gx: nx, gy: ny };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // ── Física Ragdoll 2D Verlet (6 Puntos + 9 Restricciones) ───────────────
+  const ragdoll = {
+    active: false,
+    gettingUp: false,
+    standUpTimer: 0,
+    standUpDuration: 1.45,
+    standStartPoints: null,
+    standTargetPoints: null,
+    standTargetX: 0,
+    standTargetY: 0,
+    points: [],
+    constraints: [],
+    floorY: 0,
+    wingDeployFar: 0,
+    wingDeployNear: 0,
+    wingVelFar: 0,
+    wingVelNear: 0
+  };
+
+  function createVerletPoint(x, y, vx = 0, vy = 0, mass = 1) {
+    return { x, y, oldx: x - vx, oldy: y - vy, mass };
+  }
+
+  function buildStandingJointTargets(centerX, groundY, pxSize) {
+    const dir = state.facing === 'left' ? -1 : 1;
+    const headTilt = ALATE_DEF.headTilt * dir;
+    const thoraxY = Math.round(groundY - 10.6 * pxSize);
+    const headX = centerX + dir * ALATE_DEF.headAnchor.dx * pxSize;
+    const headY = thoraxY + ALATE_DEF.headAnchor.dy * pxSize;
+    const localMandDx = dir * ALATE_DEF.mandOffset.dx * pxSize;
+    const localMandDy = ALATE_DEF.mandOffset.dy * pxSize;
+    const mandX = headX + localMandDx * Math.cos(headTilt) - localMandDy * Math.sin(headTilt);
+    const mandY = headY + localMandDx * Math.sin(headTilt) + localMandDy * Math.cos(headTilt);
+
+    // 6 puntos exactos: 0=cabeza, 1=tórax, 2=mandíbulas, 3=abdomen, 4=patas delanteras/medias, 5=patas traseras
+    return [
+      { x: headX, y: headY },
+      { x: centerX, y: thoraxY },
+      { x: mandX, y: mandY },
+      { x: centerX - dir * 15.0 * pxSize, y: thoraxY + 0.3 * pxSize },
+      { x: centerX + dir * 3.8 * pxSize, y: groundY - 0.5 * pxSize },
+      { x: centerX - dir * 5.2 * pxSize, y: groundY - 0.5 * pxSize }
+    ];
+  }
+
+  function activateRagdoll(pxSize) {
+    const centerX = state.posX;
+    const groundY = state.posY;
+    const dir = state.facing === 'left' ? -1 : 1;
+
+    const targets = buildStandingJointTargets(centerX, groundY, pxSize);
+    const moveVx = ((keys.d ? 1 : 0) - (keys.a ? 1 : 0)) * 3.0 * pxSize;
+    const moveVy = ((keys.s ? 1 : 0) - (keys.w ? 1 : 0)) * 1.6 * pxSize;
+    const flipDir = moveVx !== 0 ? Math.sign(moveVx) : dir;
+    const toppleVx = moveVx + flipDir * 2.1 * pxSize;
+
+    const pts = [
+      createVerletPoint(targets[0].x, targets[0].y, toppleVx * 1.25, moveVy - 1.3 * pxSize, 1.15),
+      createVerletPoint(targets[1].x, targets[1].y, toppleVx * 1.0, moveVy, 1.45),
+      createVerletPoint(targets[2].x, targets[2].y, toppleVx * 1.35, moveVy - 1.4 * pxSize, 0.8),
+      createVerletPoint(targets[3].x, targets[3].y, toppleVx * 0.9, moveVy - 1.1 * pxSize, 1.3),
+      createVerletPoint(targets[4].x, targets[4].y, moveVx * 0.3, 0, 0.9),
+      createVerletPoint(targets[5].x, targets[5].y, moveVx * 0.3, 0, 0.9)
+    ];
+
+    const dist = (a, b) => Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+
+    ragdoll.points = pts;
+    ragdoll.constraints = [
+      { a: 0, b: 1, len: dist(0, 1), stiffness: 0.98 },
+      { a: 0, b: 2, len: dist(0, 2), stiffness: 0.96 },
+      { a: 1, b: 2, len: dist(1, 2), stiffness: 0.85 },
+      { a: 1, b: 3, len: dist(1, 3), stiffness: 0.96 },
+      { a: 1, b: 4, len: dist(1, 4), stiffness: 0.92 },
+      { a: 1, b: 5, len: dist(1, 5), stiffness: 0.92 },
+      { a: 0, b: 3, len: dist(0, 3) * 0.85, stiffness: 0.32, minOnly: true },
+      { a: 4, b: 5, len: dist(4, 5) * 0.82, stiffness: 0.28, minOnly: true },
+      { a: 2, b: 4, len: dist(2, 4) * 0.82, stiffness: 0.24, minOnly: true }
+    ];
+    ragdoll.floorY = groundY;
+    ragdoll.active = true;
+    ragdoll.gettingUp = false;
+    ragdoll.wingDeployFar = 0.28;
+    ragdoll.wingDeployNear = 0.18;
+    ragdoll.wingVelFar = 1.8;
+    ragdoll.wingVelNear = 1.2;
+  }
+
+  function startGradualStandUp(pxSize) {
+    if (!ragdoll.active || ragdoll.gettingUp) return;
+
+    const pts = ragdoll.points;
+    const thorax = pts[1];
+    const frontLegs = pts[4];
+    const rearLegs = pts[5];
+
+    const marginX = 34 * pxSize;
+    const minGroundY = 34 * pxSize;
+    const maxGroundY = Math.max(minGroundY + 12 * pxSize, H - 14 * pxSize);
+
+    const rawTargetX = thorax.x * 0.6 + ((frontLegs.x + rearLegs.x) * 0.5) * 0.4;
+    const targetX = Math.round(Math.max(marginX, Math.min(W - marginX, rawTargetX)));
+    const targetY = Math.round(Math.max(minGroundY, Math.min(maxGroundY, ragdoll.floorY)));
+
+    ragdoll.gettingUp = true;
+    ragdoll.standUpTimer = 0;
+    ragdoll.standTargetX = targetX;
+    ragdoll.standTargetY = targetY;
+    ragdoll.standStartPoints = pts.map((p) => ({ x: p.x, y: p.y }));
+    ragdoll.standTargetPoints = buildStandingJointTargets(targetX, targetY, pxSize);
+  }
+
+  // ── Funciones del Sistema de Moretones y Manchas Moradas ────────────────
+  function getTotalAlateDamage() {
+    const d = impactFX.partDamage;
+    return (
+      d.head +
+      d.thorax +
+      d.gaster +
+      d.mandibles +
+      d.legsNear +
+      d.legsFar +
+      d.wingsNear * 0.7 +
+      d.wingsFar * 0.7
+    );
+  }
+
+  function getAlateMood() {
+    const total = getTotalAlateDamage();
+    if (impactFX.partDamage.head >= 5 || impactFX.partDamage.thorax >= 6 || total >= 16) return 'dazed';
+    if (impactFX.partDamage.head >= 2 || impactFX.partDamage.thorax >= 2 || total >= 6) return 'hurt';
+    return 'normal';
+  }
+
+  function pointIndexToAlatePart(idx) {
+    if (idx === 0) return 'head';
+    if (idx === 1) return Math.random() < 0.35 ? (Math.random() < 0.5 ? 'wingsNear' : 'wingsFar') : 'thorax';
+    if (idx === 2) return 'mandibles';
+    if (idx === 3) return Math.random() < 0.42 ? (Math.random() < 0.5 ? 'wingsNear' : 'wingsFar') : 'gaster';
+    if (idx === 4) return 'legsNear';
+    return 'legsFar';
+  }
+
+  function recordBodyStainAndDrip(part, gx, gy, isBruise) {
+    const layer = impactFX.bodyLayers[part];
+    const bounds = layer ? findInteriorColumnBounds(layer.interiorMask, gx) : null;
+    if (!bounds) return;
+
+    const stainList = impactFX.bodyStains[part];
+    if (stainList && stainList.length < 36) {
+      stainList.push({ gx, gy });
+    }
+    impactFX.partWetness[part] = Math.min(16, (impactFX.partWetness[part] || 0) + (isBruise ? 4.2 : 2.6));
+
+    if (impactFX.bodyDrips.length < 52) {
+      impactFX.bodyDrips.push({
+        part,
+        gx,
+        startY: gy,
+        currY: gy,
+        maxY: bounds.maxY,
+        speed: 1.5 + Math.random() * 2.0,
+        color: Math.random() < 0.7 ? PAL.purple : PAL.purpleDark
+      });
+    }
+  }
+
+  function paintAlatePartBruiseOrStain(part, isBruise = true, severity = 1) {
+    const layer = impactFX.bodyLayers[part];
+    if (!layer || !layer.interiorMask) return;
+
+    impactFX.partDamage[part] = Math.min(20, (impactFX.partDamage[part] || 0) + (isBruise ? severity : 0.4));
+
+    const w = layer.canvas.width;
+    const h = layer.canvas.height;
+    const rawX = 2 + Math.floor(Math.random() * Math.max(2, w - 4));
+    const rawY = 2 + Math.floor(Math.random() * Math.max(2, h - 4));
+
+    const hit = findNearestInteriorPixel(layer.interiorMask, rawX, rawY);
+    if (!hit) return;
+
+    const g = layer.ctx;
+    const size = part === 'mandibles' || part === 'legsNear' || part === 'legsFar' ? 1 : 2;
+    g.fillStyle = isBruise ? PAL.purpleDark : PAL.purple;
+    g.fillRect(hit.gx, hit.gy, size, size);
+    g.fillStyle = isBruise ? PAL.purple : PAL.purpleLight;
+    g.fillRect(hit.gx, hit.gy, 1, 1);
+
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(layer.mask, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+
+    recordBodyStainAndDrip(part, hit.gx, hit.gy, isBruise);
+  }
+
+  function addDynamicWorldStain(x, y, surface, severity = 1) {
+    const blocks = [];
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+
+    if (surface === 'leftWall' || surface === 'rightWall') {
+      const dir = surface === 'leftWall' ? 1 : -1;
+      const coreH = 3 + severity + Math.floor(Math.random() * 3);
+      for (let dy = 0; dy < coreH; dy++) {
+        blocks.push({ dx: 0, dy, c: PAL.purpleDark });
+        if (Math.random() < 0.75) blocks.push({ dx: dir, dy, c: PAL.purple });
+      }
+      const dripLen = 4 + severity * 3 + Math.floor(Math.random() * 5);
+      for (let d = 0; d < dripLen; d++) {
+        blocks.push({ dx: 0, dy: coreH + d, c: d === dripLen - 1 ? PAL.purpleLight : PAL.purple });
+      }
+      blocks.push({ dx: dir * 2, dy: -1, c: PAL.purple });
+      blocks.push({ dx: dir, dy: coreH + 2, c: PAL.purpleDark });
+    } else if (surface === 'ceiling') {
+      const span = 2 + severity;
+      for (let dx = -span; dx <= span; dx++) {
+        blocks.push({ dx, dy: 0, c: Math.abs(dx) <= 1 ? PAL.purpleDark : PAL.purple });
+      }
+      const stalactite = 2 + Math.floor(Math.random() * 4);
+      for (let dy = 1; dy <= stalactite; dy++) {
+        blocks.push({ dx: 0, dy, c: dy === stalactite ? PAL.purpleLight : PAL.purple });
+      }
+    } else {
+      const span = 2 + severity + Math.floor(Math.random() * 2);
+      for (let dx = -span; dx <= span; dx++) {
+        blocks.push({ dx, dy: 0, c: Math.abs(dx) <= 1 ? PAL.purpleDark : PAL.purple });
+        if (Math.abs(dx) < span && Math.random() < 0.65) {
+          blocks.push({ dx, dy: -1, c: PAL.purple });
+        }
+      }
+      blocks.push({ dx: -span - 2, dy: 0, c: PAL.purpleLight });
+      blocks.push({ dx: span + 2, dy: 0, c: PAL.purple });
+    }
+
+    impactFX.worldStains.push({ x: rx, y: ry, blocks });
+    if (impactFX.worldStains.length > 170) {
+      impactFX.worldStains.shift();
+    }
+  }
+
+  function addFloorRiverNode(x, y, pxSize) {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    let prevNode = null;
+    let bestDist = 11 * pxSize;
+
+    for (let i = impactFX.floorRiverNodes.length - 1; i >= Math.max(0, impactFX.floorRiverNodes.length - 16); i--) {
+      const n = impactFX.floorRiverNodes[i];
+      const d = Math.hypot(rx - n.x, ry - n.y);
+      if (d > 1.5 * pxSize && d < bestDist) {
+        bestDist = d;
+        prevNode = n;
+      }
+    }
+
+    impactFX.floorRiverNodes.push({
+      x: rx,
+      y: ry,
+      prevX: prevNode ? prevNode.x : null,
+      prevY: prevNode ? prevNode.y : null,
+      c: Math.random() < 0.68 ? PAL.purple : PAL.purpleDark
+    });
+
+    if (impactFX.floorRiverNodes.length > 260) {
+      impactFX.floorRiverNodes.shift();
+    }
+  }
+
+  function triggerHardRagdollImpact(pointIdx, x, y, normalX, normalY, impactSpeed, pxSize) {
+    if (impactFX.partCooldowns[pointIdx] > 0) return;
+    impactFX.partCooldowns[pointIdx] = 0.22;
+
+    const part = pointIndexToAlatePart(pointIdx);
+    const severity = impactSpeed > 10.5 * pxSize ? 2 : 1;
+
+    // Impulso inercial que despliega las 4 alas en ragdoll al golpear
+    ragdoll.wingVelFar += (Math.random() * 2.4 + 1.4) * (normalY < 0 ? 1 : -1);
+    ragdoll.wingVelNear += (Math.random() * 2.8 + 1.6) * (normalY < 0 ? 1 : -1);
+
+    const bruisePasses = severity === 2 ? 3 : 2;
+    for (let b = 0; b < bruisePasses; b++) {
+      paintAlatePartBruiseOrStain(part, true, severity);
+    }
+
+    let surface = 'floor';
+    if (normalX > 0.5) surface = 'leftWall';
+    else if (normalX < -0.5) surface = 'rightWall';
+    else if (normalY > 0.5) surface = 'ceiling';
+
+    addDynamicWorldStain(x, y, surface, severity);
+
+    const dropCount = Math.min(20, Math.max(7, Math.round((impactSpeed / Math.max(1, pxSize)) * 1.4)));
+    for (let i = 0; i < dropCount; i++) {
+      const spread = (Math.random() - 0.5) * 2.4;
+      const launchSpd = (18 + Math.random() * 34) * pxSize;
+      const vx = (normalX * 0.68 + spread * 0.8) * launchSpd;
+      const vy = (normalY * 0.68 - 0.5 + (Math.random() - 0.5) * 0.85) * launchSpd;
+      const maxBounces = Math.random() < 0.58 ? (1 + Math.floor(Math.random() * 2)) : 0;
+
+      impactFX.droplets.push({
+        x: x + normalX * 2 * pxSize,
+        y: y + normalY * 2 * pxSize,
+        vx,
+        vy,
+        size: Math.random() < 0.35 ? 2 : 1,
+        color: Math.random() < 0.7 ? PAL.purple : PAL.purpleDark,
+        bouncesLeft: maxBounces,
+        restitution: 0.36 + Math.random() * 0.22,
+        life: 3.4 + Math.random() * 1.4,
+        grace: 0.08,
+        fromBodyDrip: false
+      });
+    }
+  }
+
+  function updateBodyDripsAndRivers(dt, pxSize) {
+    for (let i = impactFX.bodyDrips.length - 1; i >= 0; i--) {
+      const drip = impactFX.bodyDrips[i];
+      drip.currY += drip.speed * dt;
+
+      if (drip.currY >= drip.maxY) {
+        const anchor = impactFX.bodyAnchors[drip.part];
+        if (anchor) {
+          impactFX.droplets.push({
+            x: anchor.x + (Math.random() - 0.5) * 2 * pxSize,
+            y: anchor.y,
+            vx: (Math.random() - 0.5) * 3.5 * pxSize,
+            vy: (6 + Math.random() * 8) * pxSize,
+            size: Math.random() < 0.4 ? 2 : 1,
+            color: drip.color,
+            bouncesLeft: 0,
+            restitution: 0,
+            life: 2.2,
+            grace: 0.14,
+            fromBodyDrip: true
+          });
+        }
+        impactFX.bodyDrips.splice(i, 1);
+      }
+    }
+
+    const parts = ['head', 'thorax', 'gaster', 'mandibles', 'legsNear', 'legsFar', 'wingsNear', 'wingsFar'];
+    for (let p = 0; p < parts.length; p++) {
+      const part = parts[p];
+      const wet = impactFX.partWetness[part] || 0;
+      if (wet <= 0.05) continue;
+
+      impactFX.partWetness[part] = Math.max(0, wet - dt * 0.25);
+
+      const stains = impactFX.bodyStains[part];
+      const layer = impactFX.bodyLayers[part];
+      if (stains && stains.length > 0 && layer && Math.random() < dt * (0.45 + wet * 0.24) && impactFX.bodyDrips.length < 52) {
+        const src = stains[Math.floor(Math.random() * stains.length)];
+        const bounds = findInteriorColumnBounds(layer.interiorMask, src.gx);
+        if (bounds) {
+          impactFX.bodyDrips.push({
+            part,
+            gx: src.gx,
+            startY: src.gy,
+            currY: src.gy,
+            maxY: bounds.maxY,
+            speed: 1.5 + Math.random() * 2.0,
+            color: Math.random() < 0.7 ? PAL.purple : PAL.purpleDark
+          });
+        }
+      }
+    }
+  }
+
+  function updatePurpleDroplets(dt, pxSize) {
+    for (let c = 0; c < impactFX.partCooldowns.length; c++) {
+      if (impactFX.partCooldowns[c] > 0) {
+        impactFX.partCooldowns[c] = Math.max(0, impactFX.partCooldowns[c] - dt);
+      }
+    }
+
+    updateBodyDripsAndRivers(dt, pxSize);
+
+    const gravity = 155 * pxSize;
+    const floorLimit = ragdoll.active
+      ? ragdoll.floorY
+      : (state.posY !== null ? state.posY : H * 0.5 + 10 * pxSize);
+
+    for (let i = impactFX.droplets.length - 1; i >= 0; i--) {
+      const d = impactFX.droplets[i];
+      d.life -= dt;
+      if (d.grace > 0) d.grace -= dt;
+
+      d.vy += gravity * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+
+      let splatted = false;
+
+      if (d.grace <= 0 && !d.fromBodyDrip) {
+        if (ragdoll.active && ragdoll.points.length === 6) {
+          const [headPt, thoraxPt, mandPt, gasterPt, legsFrontPt, legsRearPt] = ragdoll.points;
+          if (Math.hypot(d.x - thoraxPt.x, d.y - thoraxPt.y) <= 8.5 * pxSize) {
+            paintAlatePartBruiseOrStain('thorax', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - headPt.x, d.y - headPt.y) <= 8.5 * pxSize) {
+            paintAlatePartBruiseOrStain('head', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - gasterPt.x, d.y - gasterPt.y) <= 8.5 * pxSize) {
+            paintAlatePartBruiseOrStain('gaster', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - mandPt.x, d.y - mandPt.y) <= 5.5 * pxSize) {
+            paintAlatePartBruiseOrStain('mandibles', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - legsFrontPt.x, d.y - legsFrontPt.y) <= 5.0 * pxSize) {
+            paintAlatePartBruiseOrStain('legsNear', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - legsRearPt.x, d.y - legsRearPt.y) <= 5.0 * pxSize) {
+            paintAlatePartBruiseOrStain('legsFar', false, 1);
+            splatted = true;
+          } else if (
+            impactFX.bodyAnchors.wingsNear &&
+            Math.hypot(d.x - impactFX.bodyAnchors.wingsNear.x, d.y - impactFX.bodyAnchors.wingsNear.y) <= 9.0 * pxSize
+          ) {
+            paintAlatePartBruiseOrStain(Math.random() < 0.5 ? 'wingsNear' : 'wingsFar', false, 1);
+            splatted = true;
+          }
+        } else if (state.posX !== null && state.posY !== null) {
+          const dir = state.facing === 'left' ? -1 : 1;
+          const bodyY = state.posY - 10.6 * pxSize;
+          if (Math.hypot(d.x - state.posX, d.y - bodyY) <= 8.5 * pxSize) {
+            paintAlatePartBruiseOrStain('thorax', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - (state.posX + dir * 11.5 * pxSize), d.y - bodyY) <= 8.5 * pxSize) {
+            paintAlatePartBruiseOrStain('head', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - (state.posX - dir * 15.0 * pxSize), d.y - bodyY) <= 8.5 * pxSize) {
+            paintAlatePartBruiseOrStain('gaster', false, 1);
+            splatted = true;
+          } else if (Math.hypot(d.x - (state.posX - dir * 24.0 * pxSize), d.y - (bodyY - 4 * pxSize)) <= 9.5 * pxSize) {
+            paintAlatePartBruiseOrStain(Math.random() < 0.5 ? 'wingsNear' : 'wingsFar', false, 1);
+            splatted = true;
+          }
+        }
+      }
+
+      if (!splatted) {
+        const wallMargin = 4 * pxSize;
+        if (d.x <= wallMargin) {
+          d.x = wallMargin;
+          if (d.bouncesLeft > 0) {
+            d.bouncesLeft--;
+            d.vx = Math.abs(d.vx) * d.restitution;
+            d.vy *= 0.78;
+          } else {
+            addDynamicWorldStain(2 * pxSize, d.y, 'leftWall', 1);
+            splatted = true;
+          }
+        } else if (d.x >= W - wallMargin) {
+          d.x = W - wallMargin;
+          if (d.bouncesLeft > 0) {
+            d.bouncesLeft--;
+            d.vx = -Math.abs(d.vx) * d.restitution;
+            d.vy *= 0.78;
+          } else {
+            addDynamicWorldStain(W - 2 * pxSize, d.y, 'rightWall', 1);
+            splatted = true;
+          }
+        } else if (d.y <= 4 * pxSize) {
+          d.y = 4 * pxSize;
+          if (d.bouncesLeft > 0) {
+            d.bouncesLeft--;
+            d.vy = Math.abs(d.vy) * d.restitution;
+            d.vx *= 0.78;
+          } else {
+            addDynamicWorldStain(d.x, 3 * pxSize, 'ceiling', 1);
+            splatted = true;
+          }
+        } else if (d.y >= floorLimit) {
+          d.y = floorLimit;
+          if (d.bouncesLeft > 0 && Math.abs(d.vy) > 12 * pxSize) {
+            d.bouncesLeft--;
+            d.vy = -Math.abs(d.vy) * d.restitution;
+            d.vx *= 0.65;
+          } else {
+            if (d.fromBodyDrip) {
+              addFloorRiverNode(d.x, floorLimit, pxSize);
+            } else {
+              addDynamicWorldStain(d.x, floorLimit, 'floor', 1);
+            }
+            splatted = true;
+          }
+        }
+      }
+
+      if (splatted || d.life <= 0) {
+        impactFX.droplets.splice(i, 1);
+      }
+    }
+  }
+
+  function renderWorldPurpleStains(pxSize) {
+    for (let i = 0; i < impactFX.worldStains.length; i++) {
+      const st = impactFX.worldStains[i];
+      for (let b = 0; b < st.blocks.length; b++) {
+        const blk = st.blocks[b];
+        ctx.fillStyle = blk.c;
+        ctx.fillRect(
+          Math.round(st.x + blk.dx * pxSize),
+          Math.round(st.y + blk.dy * pxSize),
+          pxSize,
+          pxSize
+        );
+      }
+    }
+
+    for (let i = 0; i < impactFX.floorRiverNodes.length; i++) {
+      const node = impactFX.floorRiverNodes[i];
+      if (node.prevX !== null && node.prevY !== null) {
+        const dx = node.x - node.prevX;
+        const dy = node.y - node.prevY;
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / Math.max(1, pxSize * 0.75)));
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const sx = Math.round(node.prevX + dx * t);
+          const sy = Math.round(node.prevY + dy * t);
+          ctx.fillStyle = node.c;
+          ctx.fillRect(sx, sy, pxSize, pxSize);
+          if (s % 2 === 0) {
+            ctx.fillStyle = PAL.purpleDark;
+            ctx.fillRect(sx, sy + pxSize, pxSize, pxSize);
+          }
+        }
+      } else {
+        ctx.fillStyle = node.c;
+        ctx.fillRect(node.x, node.y, pxSize * 2, pxSize);
+      }
+    }
+  }
+
+  function renderPurpleDroplets(pxSize) {
+    for (let i = 0; i < impactFX.droplets.length; i++) {
+      const d = impactFX.droplets[i];
+      const sz = d.size * pxSize;
+      ctx.fillStyle = d.color;
+      ctx.fillRect(Math.round(d.x - sz * 0.5), Math.round(d.y - sz * 0.5), sz, sz);
+    }
+  }
+
+  // ── Paso de Física Ragdoll Verlet ───────────────────────────────────────
+  function stepRagdollPhysics(dt, pxSize) {
+    const pts = ragdoll.points;
+
+    if (ragdoll.gettingUp) {
+      ragdoll.standUpTimer += dt;
+      const rawProgress = Math.min(1, ragdoll.standUpTimer / ragdoll.standUpDuration);
+
+      const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+      const legsProgress = easeInOut(Math.min(1, rawProgress / 0.42));
+      const thoraxProgress = easeInOut(Math.max(0, Math.min(1, (rawProgress - 0.16) / 0.52)));
+      const headGasterProgress = easeInOut(Math.max(0, Math.min(1, (rawProgress - 0.34) / 0.52)));
+      const mandiblesProgress = easeInOut(Math.max(0, Math.min(1, (rawProgress - 0.50) / 0.50)));
+
+      // Plegar gradualmente las 4 alas sobre el dorso al incorporarse
+      ragdoll.wingDeployFar *= Math.max(0, 1 - dt * 5.0);
+      ragdoll.wingDeployNear *= Math.max(0, 1 - dt * 5.0);
+      ragdoll.wingVelFar = 0;
+      ragdoll.wingVelNear = 0;
+
+      const jointWeights = [
+        headGasterProgress,
+        thoraxProgress,
+        mandiblesProgress,
+        headGasterProgress,
+        legsProgress,
+        legsProgress
+      ];
+
+      const liftArc = Math.sin(rawProgress * Math.PI) * 2.4 * pxSize;
+
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const sp = ragdoll.standStartPoints[i];
+        const tp = ragdoll.standTargetPoints[i];
+        const w = jointWeights[i];
+
+        const desiredX = sp.x + (tp.x - sp.x) * w;
+        const desiredY = sp.y + (tp.y - sp.y) * w - (i <= 3 ? liftArc : 0);
+
+        const pullStrength = 0.22 + 0.65 * rawProgress;
+        p.x += (desiredX - p.x) * pullStrength;
+        p.y += (desiredY - p.y) * pullStrength;
+
+        if (p.y > ragdoll.floorY) p.y = ragdoll.floorY;
+
+        p.oldx = p.x;
+        p.oldy = p.y;
+      }
+
+      if (rawProgress >= 1) {
+        state.posX = ragdoll.standTargetX;
+        state.posY = ragdoll.standTargetY;
+        ragdoll.active = false;
+        ragdoll.gettingUp = false;
+        ragdoll.standStartPoints = null;
+        ragdoll.standTargetPoints = null;
+      }
+      return;
+    }
+
+    const struggleX = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+    const struggleY = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+    const isStruggling = struggleX !== 0 || struggleY !== 0;
+
+    const gravity = 28 * pxSize * dt;
+    const struggleForce = 20 * pxSize * dt;
+    const wiggle = Math.sin(state.time * 22);
+
+    // Simulación de resorte/inercia de las 4 alas en ragdoll
+    const thoraxVy = pts[1].y - pts[1].oldy;
+    const targetDeployFar = Math.max(-0.18, Math.min(0.68, 0.22 + (-thoraxVy / Math.max(1, pxSize)) * 0.045));
+    const targetDeployNear = Math.max(-0.14, Math.min(0.55, 0.14 + (-thoraxVy / Math.max(1, pxSize)) * 0.036));
+    ragdoll.wingVelFar += (targetDeployFar - ragdoll.wingDeployFar) * 26 * dt;
+    ragdoll.wingVelNear += (targetDeployNear - ragdoll.wingDeployNear) * 28 * dt;
+    if (isStruggling) {
+      ragdoll.wingVelFar += Math.sin(state.time * 38) * 14 * dt;
+      ragdoll.wingVelNear += Math.cos(state.time * 42) * 14 * dt;
+    }
+    ragdoll.wingVelFar *= Math.pow(0.06, dt);
+    ragdoll.wingVelNear *= Math.pow(0.06, dt);
+    ragdoll.wingDeployFar = Math.max(-0.22, Math.min(0.78, ragdoll.wingDeployFar + ragdoll.wingVelFar * dt));
+    ragdoll.wingDeployNear = Math.max(-0.18, Math.min(0.66, ragdoll.wingDeployNear + ragdoll.wingVelNear * dt));
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const onFloor = p.y >= ragdoll.floorY - 1.5;
+      const damp = onFloor ? 0.78 : 0.985;
+
+      const vx = (p.x - p.oldx) * damp;
+      const vy = (p.y - p.oldy) * damp;
+
+      p.oldx = p.x;
+      p.oldy = p.y;
+
+      let ax = 0;
+      let ay = gravity;
+
+      if (isStruggling) {
+        if (i === 1 || i === 3) {
+          ax += struggleX * struggleForce * 0.95;
+          ay += struggleY * struggleForce * 0.85 - (onFloor ? 10 * pxSize * dt : 0);
+        } else if (i === 0 || i === 2) {
+          ax += struggleX * struggleForce * 1.15 + wiggle * 11 * pxSize * dt;
+          ay += struggleY * struggleForce * 1.1 - Math.abs(wiggle) * 14 * pxSize * dt;
+        } else if (i === 4 || i === 5) {
+          const side = i === 4 ? -1 : 1;
+          ax += struggleX * struggleForce * 0.85 - wiggle * side * 12 * pxSize * dt;
+          ay += struggleY * struggleForce * 0.85 - (wiggle * side > 0 ? 12 * pxSize * dt : 0);
+        }
+      }
+
+      p.x += vx + ax;
+      p.y += vy + ay;
+    }
+
+    const bodyRadius = 4.6 * pxSize;
+    const wallMargin = 18 * pxSize;
+    const hardImpactThreshold = 5.8 * pxSize;
+
+    for (let iter = 0; iter < 8; iter++) {
+      for (let c = 0; c < ragdoll.constraints.length; c++) {
+        const con = ragdoll.constraints[c];
+        const pa = pts[con.a];
+        const pb = pts[con.b];
+        const dx = pb.x - pa.x;
+        const dy = pb.y - pa.y;
+        const d = Math.hypot(dx, dy) || 0.0001;
+
+        if (con.minOnly && d >= con.len) continue;
+
+        const diff = ((d - con.len) / d) * con.stiffness;
+        const totalMass = pa.mass + pb.mass;
+        const wA = pb.mass / totalMass;
+        const wB = pa.mass / totalMass;
+
+        pa.x += dx * diff * wA;
+        pa.y += dy * diff * wA;
+        pb.x -= dx * diff * wB;
+        pb.y -= dy * diff * wB;
+      }
+
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        const isBodyNode = i <= 3;
+        const minY = isBodyNode ? bodyRadius + 3 * pxSize : 6 * pxSize;
+        const floorLimit = isBodyNode ? ragdoll.floorY - bodyRadius * 0.55 : ragdoll.floorY;
+
+        const preVx = p.x - p.oldx;
+        const preVy = p.y - p.oldy;
+
+        if (p.y > floorLimit) {
+          if (iter === 0 && preVy > hardImpactThreshold) {
+            triggerHardRagdollImpact(i, p.x, floorLimit, 0, -1, preVy, pxSize);
+          }
+          p.y = floorLimit;
+        } else if (p.y < minY) {
+          if (iter === 0 && -preVy > hardImpactThreshold) {
+            triggerHardRagdollImpact(i, p.x, minY, 0, 1, -preVy, pxSize);
+          }
+          p.y = minY;
+        }
+
+        if (p.x < wallMargin) {
+          if (iter === 0 && -preVx > hardImpactThreshold * 0.85) {
+            triggerHardRagdollImpact(i, 2 * pxSize, p.y, 1, 0, -preVx, pxSize);
+          }
+          p.x = wallMargin;
+        } else if (p.x > W - wallMargin) {
+          if (iter === 0 && preVx > hardImpactThreshold * 0.85) {
+            triggerHardRagdollImpact(i, W - 2 * pxSize, p.y, -1, 0, preVx, pxSize);
+          }
+          p.x = W - wallMargin;
+        }
+      }
+    }
+
+    state.posX = pts[1].x;
+  }
+
+  // ── Controles de Teclado y Ratón / Táctil ───────────────────────────────
+  function getCurrentPxSize() {
+    return Math.max(4, Math.floor(Math.min(W / 145, H / 95)));
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+
+    if (e.code === 'Space' || k === ' ') {
+      e.preventDefault();
+      const pxSize = getCurrentPxSize();
+      if (!ragdoll.active) {
+        activateRagdoll(pxSize);
+      } else if (!ragdoll.gettingUp) {
+        startGradualStandUp(pxSize);
+      }
+      return;
+    }
+
+    if (k === 'w' || e.key === 'ArrowUp') {
+      keys.w = true;
+    } else if (k === 's' || e.key === 'ArrowDown') {
+      keys.s = true;
+    } else if (k === 'a' || e.key === 'ArrowLeft') {
+      keys.a = true;
+      if (!ragdoll.active) state.facing = 'left';
+    } else if (k === 'd' || e.key === 'ArrowRight') {
+      keys.d = true;
+      if (!ragdoll.active) state.facing = 'right';
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'w' || e.key === 'ArrowUp') keys.w = false;
+    else if (k === 's' || e.key === 'ArrowDown') keys.s = false;
+    else if (k === 'a' || e.key === 'ArrowLeft') keys.a = false;
+    else if (k === 'd' || e.key === 'ArrowRight') keys.d = false;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = e.clientX - rect.left;
+    pointer.y = e.clientY - rect.top;
+    pointer.active = true;
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = e.clientX - rect.left;
+    pointer.y = e.clientY - rect.top;
+    pointer.active = true;
+
+    if (e.button === 0 || e.pointerType === 'touch') {
+      triggerAlateInteract(getCurrentPxSize());
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    keys.w = keys.a = keys.s = keys.d = false;
+  });
+
+  // ── Bucle Principal de Renderizado Pixel Art ────────────────────────────
+  let lastTime = performance.now();
+
+  function render(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+    state.time += dt;
+
+    // Parpadeo natural cada 2.0 - 4.4 s con línea horizontal limpia 3x1
+    if (state.isBlinking) {
+      state.blinkTimer -= dt;
+      if (state.blinkTimer <= 0) {
+        state.isBlinking = false;
+        state.blinkCooldown = 2.0 + Math.random() * 2.4;
+      }
+    } else {
+      state.blinkCooldown -= dt;
+      if (state.blinkCooldown <= 0) {
+        state.isBlinking = true;
+        state.blinkTimer = 0.16;
+      }
+    }
+
+    if (state.snapTimer > 0) {
+      state.snapTimer = Math.max(0, state.snapTimer - dt);
+    }
+
+    if (state.wingBuzzTimer > 0) {
+      state.wingBuzzTimer = Math.max(0, state.wingBuzzTimer - dt);
+    }
+
+    if (state.labelTimer > 0) {
+      state.labelTimer = Math.max(0, state.labelTimer - dt);
+    }
+
+    try {
+      const pxSize = getCurrentPxSize();
+
+      if (state.posX === null || state.posY === null) {
+        state.posX = Math.round(W * 0.5 + 10 * pxSize);
+        state.posY = Math.round(H * 0.5 + 11 * pxSize);
+      }
+
+      // Actualizar destellos amarillos (#FFF3B0) de chasquido en las mandíbulas
+      for (let i = snapSparks.length - 1; i >= 0; i--) {
+        snapSparks[i].life -= dt;
+        if (snapSparks[i].life <= 0) {
+          snapSparks.splice(i, 1);
+        }
+      }
+
+      // Desplazamiento ágil con marcha de trípode, zumbido de alas y leve elevación dinámica
+      if (!ragdoll.active) {
+        let moveX = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        let moveY = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+        state.isMoving = moveX !== 0 || moveY !== 0;
+
+        if (state.isMoving) {
+          const len = Math.hypot(moveX, moveY);
+          moveX /= len;
+          moveY /= len;
+
+          if (moveX > 0.05) state.facing = 'right';
+          else if (moveX < -0.05) state.facing = 'left';
+
+          const dmgSlowdown = Math.max(0.68, 1 - getTotalAlateDamage() * 0.012);
+          const speedX = 36 * pxSize * dmgSlowdown;
+          const speedY = 25 * pxSize * dmgSlowdown;
+          state.posX += moveX * speedX * dt;
+          state.posY += moveY * speedY * dt;
+          state.movePhase += dt * 17.5 * dmgSlowdown;
+        } else {
+          state.movePhase = 0;
+        }
+
+        const marginX = 46 * pxSize;
+        const minGroundY = 32 * pxSize;
+        const maxGroundY = Math.max(minGroundY + 12 * pxSize, H - 14 * pxSize);
+        state.posX = Math.max(marginX, Math.min(W - marginX, state.posX));
+        state.posY = Math.max(minGroundY, Math.min(maxGroundY, state.posY));
+      } else {
+        state.isMoving = false;
+        state.movePhase = 0;
+      }
+
+      updatePurpleDroplets(dt, pxSize);
+
+      // Fondo #F5F0E6 limpio
+      ctx.fillStyle = PAL.bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Manchas y ríos morados persistentes
+      renderWorldPurpleStains(pxSize);
+
+      if (ragdoll.active) {
+        stepRagdollPhysics(dt, pxSize);
+      }
+
+      const mood = getAlateMood();
+      const headSet = ALATE_DEF.head[mood] || ALATE_DEF.head.normal;
+      const headObj = state.isBlinking ? headSet.blink : headSet.open;
+      const thoraxObj = ALATE_DEF.thorax;
+      const gasterObj = ALATE_DEF.gaster;
+
+      const isMandibleSnapping =
+        state.snapTimer > 0 &&
+        (state.snapTimer > state.snapDuration * 0.55 || state.snapTimer < state.snapDuration * 0.32);
+      const mandibleObj = isMandibleSnapping ? ALATE_DEF.mandibles.closed : ALATE_DEF.mandibles.open;
+
+      // Dibuja sprite + capa de moretones recortada con destination-in + goteos interiores
+      const drawPartWithOverlay = (spriteObj, partName, x, y, w, h, flipX = false, isWing = false) => {
+        if (!spriteObj) return;
+        const sprite = spriteObj.canvas;
+        ctx.save();
+        if (flipX) {
+          ctx.translate(x + w, y);
+          ctx.scale(-1, 1);
+        } else {
+          ctx.translate(x, y);
+        }
+
+        ctx.drawImage(sprite, 0, 0, w, h);
+
+        // Sutil brillo respiratorio / iridiscente sobre las alas membranosas en reposo
+        if (isWing && spriteObj.interiorMask) {
+          const shimmerCol = 7 + ((state.time * 12) % Math.max(10, sprite.width - 12));
+          const mask = spriteObj.interiorMask;
+          ctx.fillStyle = PAL.wingMemSpec;
+          for (let dx = -1; dx <= 1; dx++) {
+            const gx = Math.round(shimmerCol + dx);
+            if (gx < 6 || gx >= sprite.width - 3) continue;
+            for (let gy = 4; gy < sprite.height - 3; gy++) {
+              if (mask[gy] && mask[gy][gx] && (gx + gy) % 2 === 0) {
+                ctx.fillRect(gx * pxSize, gy * pxSize, pxSize, pxSize);
+              }
+            }
+          }
+        }
+
+        const layer = impactFX.bodyLayers[partName];
+        if (layer) {
+          ctx.drawImage(layer.canvas, 0, 0, w, h);
+        }
+
+        const scaleY = h / (sprite.height * pxSize);
+        const mask = spriteObj.interiorMask;
+        for (let i = 0; i < impactFX.bodyDrips.length; i++) {
+          const drip = impactFX.bodyDrips[i];
+          if (drip.part !== partName) continue;
+          ctx.fillStyle = drip.color;
+          for (let py = Math.round(drip.startY); py <= Math.round(drip.currY); py++) {
+            if (!mask || (mask[py] && mask[py][drip.gx])) {
+              ctx.fillRect(
+                drip.gx * pxSize,
+                Math.round(py * pxSize * scaleY),
+                pxSize,
+                Math.max(pxSize, Math.round(pxSize * scaleY))
+              );
+            }
+          }
+        }
+        ctx.restore();
+      };
+
+      // Dibuja un sprite pivoteando alrededor de su articulación anatómica en ambas direcciones
+      const drawPivotedPart = (spriteObj, partName, pivotPxX, pivotPxY, w, h, flipX = false, isWing = false) => {
+        if (!spriteObj) return;
+        const pxOffsetX = (pivotPxX / spriteObj.canvas.width) * w;
+        const pxOffsetY = (pivotPxY / spriteObj.canvas.height) * h;
+        const localX = flipX ? -(w - pxOffsetX) : -pxOffsetX;
+        const localY = -pxOffsetY;
+        drawPartWithOverlay(
+          spriteObj,
+          partName,
+          Math.round(localX),
+          Math.round(localY),
+          w,
+          h,
+          flipX,
+          isWing
+        );
+      };
+
+      const flipX = state.facing === 'left';
+      const dir = flipX ? -1 : 1;
+      // En vista de perfil mirando a la derecha, las alas se extienden hacia la izquierda (-x),
+      // por lo que la orientación base del sprite del ala es !flipX
+      const wingFlipX = !flipX;
+
+      const wingFarW = ALATE_DEF.wings.far.canvas.width * pxSize;
+      const wingFarH = ALATE_DEF.wings.far.canvas.height * pxSize;
+      const wingNearW = ALATE_DEF.wings.near.canvas.width * pxSize;
+      const wingNearH = ALATE_DEF.wings.near.canvas.height * pxSize;
+
+      if (ragdoll.active) {
+        // ── RENDER MODO RAGDOLL VERLET (6 Puntos + 9 Restricciones + 4 Alas Desplegadas) ──
+        const [headPt, thoraxPt, mandPt, gasterPt, legsFrontPt, legsRearPt] = ragdoll.points;
+        const groundY = Math.round(ragdoll.floorY);
+
+        impactFX.bodyAnchors.head = { x: headPt.x, y: headPt.y + 3.6 * pxSize };
+        impactFX.bodyAnchors.thorax = { x: thoraxPt.x, y: thoraxPt.y + 3.8 * pxSize };
+        impactFX.bodyAnchors.gaster = { x: gasterPt.x, y: gasterPt.y + 4.0 * pxSize };
+        impactFX.bodyAnchors.mandibles = { x: mandPt.x, y: mandPt.y + 2.4 * pxSize };
+        impactFX.bodyAnchors.legsNear = { x: legsFrontPt.x, y: legsFrontPt.y };
+        impactFX.bodyAnchors.legsFar = { x: legsRearPt.x, y: legsRearPt.y };
+        impactFX.bodyAnchors.wingsNear = { x: thoraxPt.x - dir * 16 * pxSize, y: thoraxPt.y - 3 * pxSize };
+        impactFX.bodyAnchors.wingsFar = { x: thoraxPt.x - dir * 18 * pxSize, y: thoraxPt.y - 4 * pxSize };
+
+        const minX = Math.min(headPt.x, thoraxPt.x, mandPt.x, gasterPt.x - 16 * pxSize, legsFrontPt.x, legsRearPt.x);
+        const maxX = Math.max(headPt.x, thoraxPt.x, mandPt.x, gasterPt.x + 16 * pxSize, legsFrontPt.x, legsRearPt.x);
+        const shadowW = Math.max(46 * pxSize, Math.round(maxX - minX + 10 * pxSize));
+        ctx.fillStyle = PAL.shadow;
+        ctx.fillRect(
+          Math.round((minX + maxX) * 0.5 - shadowW * 0.5),
+          Math.round(groundY - pxSize * 0.5),
+          shadowW,
+          2 * pxSize
+        );
+
+        const bodyAngle = Math.atan2(headPt.y - gasterPt.y, headPt.x - gasterPt.x) + (flipX ? Math.PI : 0);
+        const cosB = Math.cos(bodyAngle);
+        const sinB = Math.sin(bodyAngle);
+
+        // 1) Par de alas lejanas (ala posterior + ala anterior lejanas desplegadas en abanico por inercia)
+        const wfLocalX = dir * ALATE_DEF.wingFarAnchor.dx * pxSize;
+        const wfLocalY = ALATE_DEF.wingFarAnchor.dy * pxSize;
+        const wfAnchorX = thoraxPt.x + wfLocalX * cosB - wfLocalY * sinB;
+        const wfAnchorY = thoraxPt.y + wfLocalX * sinB + wfLocalY * cosB;
+
+        ctx.save();
+        ctx.translate(Math.round(wfAnchorX), Math.round(wfAnchorY));
+        ctx.rotate(bodyAngle + dir * (ragdoll.wingDeployFar + 0.08));
+        drawPivotedPart(
+          ALATE_DEF.wings.far,
+          'wingsFar',
+          ALATE_DEF.wingFarPivot.x,
+          ALATE_DEF.wingFarPivot.y,
+          wingFarW,
+          wingFarH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(Math.round(wfAnchorX + dir * pxSize), Math.round(wfAnchorY + pxSize * 0.5));
+        ctx.rotate(bodyAngle + dir * ragdoll.wingDeployFar);
+        drawPivotedPart(
+          ALATE_DEF.wings.far,
+          'wingsFar',
+          ALATE_DEF.wingFarPivot.x,
+          ALATE_DEF.wingFarPivot.y,
+          wingFarW,
+          wingFarH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        // 2) Patas lejanas
+        const legW = Math.round(ALATE_DEF.legs.near.mid.canvas.width * pxSize);
+        const legH = Math.round(ALATE_DEF.legs.near.mid.canvas.height * pxSize);
+        const legVariants = ['back', 'mid', 'front'];
+
+        for (let i = 0; i < 3; i++) {
+          const t = i / 2;
+          const lx = legsRearPt.x + (legsFrontPt.x - legsRearPt.x) * t;
+          const ly = legsRearPt.y + (legsFrontPt.y - legsRearPt.y) * t;
+          const hipX = thoraxPt.x + (lx - thoraxPt.x) * 0.34;
+          const hipY = thoraxPt.y + (ly - thoraxPt.y) * 0.34;
+          ctx.save();
+          ctx.translate(Math.round(hipX), Math.round(hipY));
+          ctx.rotate(bodyAngle + (i - 1) * 0.25);
+          drawPartWithOverlay(
+            ALATE_DEF.legs.far[legVariants[i]],
+            'legsFar',
+            Math.round(-legW * 0.5),
+            Math.round(-legH * 0.16),
+            legW,
+            legH,
+            flipX
+          );
+          ctx.restore();
+        }
+
+        // 3) Abdomen cilíndrico-ovalado esclerotizado de 8 segmentos
+        const gasterW = Math.round(gasterObj.canvas.width * pxSize);
+        const gasterH = Math.round(gasterObj.canvas.height * pxSize);
+        const gasterAngle = Math.atan2(thoraxPt.y - gasterPt.y, thoraxPt.x - gasterPt.x) + (flipX ? Math.PI : 0);
+        ctx.save();
+        ctx.translate(Math.round(gasterPt.x), Math.round(gasterPt.y));
+        ctx.rotate(gasterAngle);
+        drawPartWithOverlay(
+          gasterObj,
+          'gaster',
+          Math.round(-gasterW * 0.5),
+          Math.round(-gasterH * 0.5),
+          gasterW,
+          gasterH,
+          flipX
+        );
+        ctx.restore();
+
+        // 4) Tórax robusto con pronoto en escudo
+        const thoraxW = Math.round(thoraxObj.canvas.width * pxSize);
+        const thoraxH = Math.round(thoraxObj.canvas.height * pxSize);
+        ctx.save();
+        ctx.translate(Math.round(thoraxPt.x), Math.round(thoraxPt.y));
+        ctx.rotate(bodyAngle);
+        drawPartWithOverlay(
+          thoraxObj,
+          'thorax',
+          Math.round(-thoraxW * 0.5),
+          Math.round(-thoraxH * 0.5),
+          thoraxW,
+          thoraxH,
+          flipX
+        );
+        ctx.restore();
+
+        // 5) Mandíbulas pivoteadas siguiendo la cabeza ragdoll
+        const headAngle = Math.atan2(mandPt.y - headPt.y, mandPt.x - headPt.x) + (flipX ? Math.PI : 0);
+        const mandW = Math.round(mandibleObj.canvas.width * pxSize);
+        const mandH = Math.round(mandibleObj.canvas.height * pxSize);
+        ctx.save();
+        ctx.translate(Math.round(mandPt.x), Math.round(mandPt.y));
+        ctx.rotate(headAngle);
+        drawPivotedPart(
+          mandibleObj,
+          'mandibles',
+          ALATE_DEF.mandPivot.x,
+          ALATE_DEF.mandPivot.y,
+          mandW,
+          mandH,
+          flipX
+        );
+        ctx.restore();
+
+        // 6) Cabeza esclerotizada pivoteada en el cuello pronotal
+        const headW = Math.round(headObj.canvas.width * pxSize);
+        const headH = Math.round(headObj.canvas.height * pxSize);
+        ctx.save();
+        ctx.translate(Math.round(headPt.x), Math.round(headPt.y));
+        ctx.rotate(headAngle);
+        drawPivotedPart(
+          headObj,
+          'head',
+          ALATE_DEF.headPivot.x,
+          ALATE_DEF.headPivot.y,
+          headW,
+          headH,
+          flipX
+        );
+        ctx.restore();
+
+        // 7) Par de alas cercanas (ala posterior + ala anterior cercanas desplegadas en abanico)
+        const wnLocalX = dir * ALATE_DEF.wingNearAnchor.dx * pxSize;
+        const wnLocalY = ALATE_DEF.wingNearAnchor.dy * pxSize;
+        const wnAnchorX = thoraxPt.x + wnLocalX * cosB - wnLocalY * sinB;
+        const wnAnchorY = thoraxPt.y + wnLocalX * sinB + wnLocalY * cosB;
+
+        ctx.save();
+        ctx.translate(Math.round(wnAnchorX - dir * pxSize), Math.round(wnAnchorY - pxSize * 0.5));
+        ctx.rotate(bodyAngle + dir * (ragdoll.wingDeployNear + 0.06));
+        drawPivotedPart(
+          ALATE_DEF.wings.near,
+          'wingsNear',
+          ALATE_DEF.wingNearPivot.x,
+          ALATE_DEF.wingNearPivot.y,
+          wingNearW,
+          wingNearH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(Math.round(wnAnchorX), Math.round(wnAnchorY));
+        ctx.rotate(bodyAngle + dir * ragdoll.wingDeployNear);
+        drawPivotedPart(
+          ALATE_DEF.wings.near,
+          'wingsNear',
+          ALATE_DEF.wingNearPivot.x,
+          ALATE_DEF.wingNearPivot.y,
+          wingNearW,
+          wingNearH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        // 8) Patas cercanas
+        for (let i = 0; i < 3; i++) {
+          const t = i / 2;
+          const lx = legsRearPt.x + (legsFrontPt.x - legsRearPt.x) * t;
+          const ly = legsRearPt.y + (legsFrontPt.y - legsRearPt.y) * t;
+          const hipX = thoraxPt.x + (lx - thoraxPt.x) * 0.38;
+          const hipY = thoraxPt.y + (ly - thoraxPt.y) * 0.38 + pxSize;
+          ctx.save();
+          ctx.translate(Math.round(hipX), Math.round(hipY));
+          ctx.rotate(bodyAngle - (i - 1) * 0.22);
+          drawPartWithOverlay(
+            ALATE_DEF.legs.near[legVariants[i]],
+            'legsNear',
+            Math.round(-legW * 0.5),
+            Math.round(-legH * 0.16),
+            legW,
+            legH,
+            flipX
+          );
+          ctx.restore();
+        }
+      } else {
+        // ── RENDER MODO NORMAL DE PIE / CAMINANDO CON ZUMBIDO DE 4 ALAS ──
+        const centerX = Math.round(state.posX);
+        const groundY = Math.round(state.posY);
+
+        const totalDamage = getTotalAlateDamage();
+        const fatigueDrop = Math.min(1.2 * pxSize, totalDamage * 0.07 * pxSize);
+        const idleBreath = Math.sin(state.time * 2.8) * 0.32 * pxSize;
+
+        // Sombra amplia debajo del cuerpo y de las 4 alas largas
+        const shadowW = Math.round(54 * pxSize);
+        const shadowCenterX = centerX - dir * 13 * pxSize;
+        ctx.fillStyle = PAL.shadow;
+        ctx.fillRect(
+          Math.round(shadowCenterX - shadowW * 0.5),
+          Math.round(groundY - pxSize * 0.5),
+          shadowW,
+          2 * pxSize
+        );
+
+        // Zumbido y aleteo rápido de alta frecuencia al moverse o al hacer clic
+        const isWingBuzzing = state.isMoving || state.wingBuzzTimer > 0;
+        const buzzEnv = state.isMoving
+          ? 1.0
+          : (state.wingBuzzTimer > 0 ? Math.sin((state.wingBuzzTimer / state.wingBuzzDuration) * Math.PI) : 0);
+
+        const flutterFar = isWingBuzzing
+          ? buzzEnv * (0.24 + Math.sin(state.time * 68) * 0.16)
+          : Math.sin(state.time * 2.8) * 0.014;
+        const flutterNear = isWingBuzzing
+          ? buzzEnv * (0.16 + Math.cos(state.time * 74) * 0.14)
+          : Math.sin(state.time * 2.8 + 0.4) * 0.011;
+        const fanSpread = isWingBuzzing ? buzzEnv * 0.075 : 0.012;
+
+        // Elevación dinámica leve al desplazarse con zumbido de alas
+        const scuttleBob = state.isMoving
+          ? Math.abs(Math.sin(state.movePhase)) * -0.8 * pxSize - 0.85 * pxSize
+          : (buzzEnv * -0.5 * pxSize);
+        const bodyTilt = state.isMoving
+          ? Math.sin(state.movePhase * 0.5) * 0.03 * dir - 0.025 * dir
+          : Math.sin(state.time * 2.2) * 0.011 * dir;
+
+        const thoraxX = centerX;
+        const thoraxY = Math.round(groundY - 10.6 * pxSize + idleBreath * 0.3 + scuttleBob + fatigueDrop);
+        const cosB = Math.cos(bodyTilt);
+        const sinB = Math.sin(bodyTilt);
+
+        // 1) Par de alas lejanas (ala posterior + ala anterior lejanas superpuestas/en abanico)
+        const wfLocalX = dir * ALATE_DEF.wingFarAnchor.dx * pxSize;
+        const wfLocalY = ALATE_DEF.wingFarAnchor.dy * pxSize;
+        const wfAnchorX = thoraxX + wfLocalX * cosB - wfLocalY * sinB;
+        const wfAnchorY = thoraxY + wfLocalX * sinB + wfLocalY * cosB;
+        impactFX.bodyAnchors.wingsFar = { x: wfAnchorX - dir * 18 * pxSize, y: wfAnchorY + 2 * pxSize };
+
+        // Ala posterior lejana (ligeramente elevada cuando zumba)
+        ctx.save();
+        ctx.translate(Math.round(wfAnchorX - dir * pxSize), Math.round(wfAnchorY - pxSize * 0.5));
+        ctx.rotate(bodyTilt + dir * (flutterFar + fanSpread));
+        drawPivotedPart(
+          ALATE_DEF.wings.far,
+          'wingsFar',
+          ALATE_DEF.wingFarPivot.x,
+          ALATE_DEF.wingFarPivot.y,
+          wingFarW,
+          wingFarH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        // Ala anterior lejana
+        ctx.save();
+        ctx.translate(Math.round(wfAnchorX), Math.round(wfAnchorY));
+        ctx.rotate(bodyTilt + dir * flutterFar);
+        drawPivotedPart(
+          ALATE_DEF.wings.far,
+          'wingsFar',
+          ALATE_DEF.wingFarPivot.x,
+          ALATE_DEF.wingFarPivot.y,
+          wingFarW,
+          wingFarH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        // 2) Patas lejanas firmemente ancladas a las coxas inferiores del tórax
+        const legW = Math.round(ALATE_DEF.legs.near.mid.canvas.width * pxSize);
+        const legH = Math.round(ALATE_DEF.legs.near.mid.canvas.height * pxSize);
+
+        const legConfigs = [
+          { variant: 'back', hipDx: -4.2 * pxSize, nearPhase: 0, farPhase: Math.PI, baseRot: -0.04 * dir },
+          { variant: 'mid', hipDx: 0.0 * pxSize, nearPhase: Math.PI, farPhase: 0, baseRot: 0 },
+          { variant: 'front', hipDx: 4.2 * pxSize, nearPhase: 0, farPhase: Math.PI, baseRot: 0.04 * dir }
+        ];
+
+        for (let i = 0; i < 3; i++) {
+          const cfg = legConfigs[i];
+          const swingFar = state.isMoving
+            ? Math.sin(state.movePhase + cfg.farPhase) * 0.36
+            : Math.sin(state.time * 2.2 + i) * 0.016;
+          const liftFar = state.isMoving
+            ? Math.max(0, -Math.cos(state.movePhase + cfg.farPhase)) * 0.9 * pxSize
+            : 0;
+
+          const hipX = thoraxX + dir * cfg.hipDx;
+          const hipY = thoraxY + 3.0 * pxSize - liftFar;
+
+          ctx.save();
+          ctx.translate(Math.round(hipX), Math.round(hipY));
+          ctx.rotate(cfg.baseRot + swingFar);
+          drawPartWithOverlay(
+            ALATE_DEF.legs.far[cfg.variant],
+            'legsFar',
+            Math.round(flipX ? -legW * 0.62 : -legW * 0.38),
+            Math.round(-legH * 0.16),
+            legW,
+            legH,
+            flipX
+          );
+          ctx.restore();
+        }
+
+        // 3) Abdomen cilíndrico-ovalado esclerotizado de 8 segmentos con bandas miel/ocre
+        const gasterW = Math.round(gasterObj.canvas.width * pxSize);
+        const gasterH = Math.round(gasterObj.canvas.height * pxSize);
+        const gasterAnchorX = thoraxX - dir * 15.0 * pxSize;
+        const gasterAnchorY = thoraxY + 0.3 * pxSize + idleBreath * 0.25;
+        const gasterTilt = bodyTilt * 1.04 - dir * (0.014 + Math.sin(state.time * 2.4) * 0.011);
+
+        impactFX.bodyAnchors.gaster = { x: gasterAnchorX, y: gasterAnchorY + 4.0 * pxSize };
+
+        ctx.save();
+        ctx.translate(Math.round(gasterAnchorX), Math.round(gasterAnchorY));
+        ctx.rotate(gasterTilt);
+        drawPartWithOverlay(
+          gasterObj,
+          'gaster',
+          Math.round(-gasterW * 0.5),
+          Math.round(-gasterH * 0.5),
+          gasterW,
+          gasterH,
+          flipX
+        );
+        ctx.restore();
+
+        // 4) Tórax esclerotizado robusto con pronoto ancho en escudo/collar
+        const thoraxW = Math.round(thoraxObj.canvas.width * pxSize);
+        const thoraxH = Math.round(thoraxObj.canvas.height * pxSize);
+        impactFX.bodyAnchors.thorax = { x: thoraxX, y: thoraxY + 3.8 * pxSize };
+
+        ctx.save();
+        ctx.translate(thoraxX, thoraxY);
+        ctx.rotate(bodyTilt);
+        drawPartWithOverlay(
+          thoraxObj,
+          'thorax',
+          Math.round(-thoraxW * 0.5),
+          Math.round(-thoraxH * 0.5),
+          thoraxW,
+          thoraxH,
+          flipX
+        );
+        ctx.restore();
+
+        // 5) Mandíbulas pivoteadas y rotadas junto con la inclinación natural (~14.5°) de la cabeza
+        const headAnchorX = thoraxX + dir * ALATE_DEF.headAnchor.dx * pxSize;
+        const headAnchorY = thoraxY + ALATE_DEF.headAnchor.dy * pxSize;
+        const baseTilt = isMandibleSnapping ? ALATE_DEF.snapHeadTilt : ALATE_DEF.headTilt;
+        const headRot = dir * (baseTilt + Math.sin(state.time * 2.8) * 0.024);
+        const cosH = Math.cos(headRot);
+        const sinH = Math.sin(headRot);
+
+        const mandW = Math.round(mandibleObj.canvas.width * pxSize);
+        const mandH = Math.round(mandibleObj.canvas.height * pxSize);
+        const localMandDx = dir * ALATE_DEF.mandOffset.dx * pxSize;
+        const localMandDy = ALATE_DEF.mandOffset.dy * pxSize;
+        const mandAnchorX = headAnchorX + localMandDx * cosH - localMandDy * sinH;
+        const mandAnchorY = headAnchorY + localMandDx * sinH + localMandDy * cosH;
+        impactFX.bodyAnchors.mandibles = { x: mandAnchorX, y: mandAnchorY + 2.4 * pxSize };
+
+        ctx.save();
+        ctx.translate(Math.round(mandAnchorX), Math.round(mandAnchorY));
+        ctx.rotate(headRot);
+        drawPivotedPart(
+          mandibleObj,
+          'mandibles',
+          ALATE_DEF.mandPivot.x,
+          ALATE_DEF.mandPivot.y,
+          mandW,
+          mandH,
+          flipX
+        );
+        ctx.restore();
+
+        // 6) Cabeza esclerotizada pivoteada en el cuello pronotal a ~14.5°
+        const headW = Math.round(headObj.canvas.width * pxSize);
+        const headH = Math.round(headObj.canvas.height * pxSize);
+        const localCenterDx = dir * 4.5 * pxSize;
+        const localCenterDy = 3.6 * pxSize;
+        impactFX.bodyAnchors.head = {
+          x: headAnchorX + localCenterDx * cosH - localCenterDy * sinH,
+          y: headAnchorY + localCenterDx * sinH + localCenterDy * cosH
+        };
+
+        ctx.save();
+        ctx.translate(Math.round(headAnchorX), Math.round(headAnchorY));
+        ctx.rotate(headRot);
+        drawPivotedPart(
+          headObj,
+          'head',
+          ALATE_DEF.headPivot.x,
+          ALATE_DEF.headPivot.y,
+          headW,
+          headH,
+          flipX
+        );
+        ctx.restore();
+
+        // 7) Par de alas cercanas (ala posterior + ala anterior cercanas superpuestas/en abanico)
+        const wnLocalX = dir * ALATE_DEF.wingNearAnchor.dx * pxSize;
+        const wnLocalY = ALATE_DEF.wingNearAnchor.dy * pxSize;
+        const wnAnchorX = thoraxX + wnLocalX * cosB - wnLocalY * sinB;
+        const wnAnchorY = thoraxY + wnLocalX * sinB + wnLocalY * cosB;
+        impactFX.bodyAnchors.wingsNear = { x: wnAnchorX - dir * 18 * pxSize, y: wnAnchorY + 2 * pxSize };
+
+        // Ala posterior cercana (ligeramente elevada cuando zumba)
+        ctx.save();
+        ctx.translate(Math.round(wnAnchorX - dir * pxSize), Math.round(wnAnchorY - pxSize * 0.5));
+        ctx.rotate(bodyTilt + dir * (flutterNear + fanSpread * 0.85));
+        drawPivotedPart(
+          ALATE_DEF.wings.near,
+          'wingsNear',
+          ALATE_DEF.wingNearPivot.x,
+          ALATE_DEF.wingNearPivot.y,
+          wingNearW,
+          wingNearH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        // Ala anterior cercana
+        ctx.save();
+        ctx.translate(Math.round(wnAnchorX), Math.round(wnAnchorY));
+        ctx.rotate(bodyTilt + dir * flutterNear);
+        drawPivotedPart(
+          ALATE_DEF.wings.near,
+          'wingsNear',
+          ALATE_DEF.wingNearPivot.x,
+          ALATE_DEF.wingNearPivot.y,
+          wingNearW,
+          wingNearH,
+          wingFlipX,
+          true
+        );
+        ctx.restore();
+
+        // 8) Patas cercanas firmemente ancladas a las coxas inferiores del tórax
+        impactFX.bodyAnchors.legsNear = { x: thoraxX + dir * 3.8 * pxSize, y: groundY - pxSize };
+        impactFX.bodyAnchors.legsFar = { x: thoraxX - dir * 5.2 * pxSize, y: groundY - pxSize };
+
+        for (let i = 0; i < 3; i++) {
+          const cfg = legConfigs[i];
+          const swingNear = state.isMoving
+            ? Math.sin(state.movePhase + cfg.nearPhase) * 0.38
+            : -Math.sin(state.time * 2.2 + i) * 0.016;
+          const liftNear = state.isMoving
+            ? Math.max(0, -Math.cos(state.movePhase + cfg.nearPhase)) * 0.95 * pxSize
+            : 0;
+
+          const hipX = thoraxX + dir * cfg.hipDx;
+          const hipY = thoraxY + 3.3 * pxSize - liftNear;
+
+          ctx.save();
+          ctx.translate(Math.round(hipX), Math.round(hipY));
+          ctx.rotate(cfg.baseRot + swingNear);
+          drawPartWithOverlay(
+            ALATE_DEF.legs.near[cfg.variant],
+            'legsNear',
+            Math.round(flipX ? -legW * 0.62 : -legW * 0.38),
+            Math.round(-legH * 0.16),
+            legW,
+            legH,
+            flipX
+          );
+          ctx.restore();
+        }
+      }
+
+      // Destellos amarillos (#FFF3B0) en las mandíbulas al chasquear
+      for (let i = 0; i < snapSparks.length; i++) {
+        const sp = snapSparks[i];
+        const progress = 1 - sp.life / sp.maxLife;
+        const spread = Math.round((2 + progress * 3.5) * pxSize);
+        ctx.fillStyle = PAL.sparkGold;
+        ctx.fillRect(Math.round(sp.x + sp.dir * spread), Math.round(sp.y), pxSize, pxSize);
+        ctx.fillRect(Math.round(sp.x + sp.dir * Math.round(spread * 0.6)), Math.round(sp.y - spread), pxSize, pxSize);
+        ctx.fillRect(Math.round(sp.x + sp.dir * Math.round(spread * 0.6)), Math.round(sp.y + spread), pxSize, pxSize);
+      }
+
+      // Gotas de líquido morado en movimiento
+      renderPurpleDroplets(pxSize);
+
+      // Etiqueta pixel-art flotante efímera al iniciar
+      if (state.labelTimer > 0) {
+        const progress = 1 - state.labelTimer / state.labelDuration;
+        const fade = state.labelTimer < 0.45 ? state.labelTimer / 0.45 : 1;
+        const floatY = (state.posY || H * 0.5) - (23 + progress * 3.5) * pxSize;
+        drawPixelTextCentered(
+          ALATE_DEF.name,
+          (state.posX || W * 0.5) - dir * 8 * pxSize,
+          Math.max(6 * pxSize, floatY),
+          pxSize,
+          PAL.chitinDark,
+          PAL.shadow,
+          fade
+        );
+      }
+    } catch (err) {
+      console.error('Reproductor Alado de Termita Pixel Art Error:', err);
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  window.onload = function () {
+    resize();
+    lastTime = performance.now();
+    requestAnimationFrame(render);
+  };
+})();
+</script>
+</body>
+</html>
